@@ -19,7 +19,7 @@ Cameras on a sensor node detect movement and save each event. The cluster stores
 | 1 | Sensor node and camera infrastructure |
 | 2 | Drone detection and classification |
 | 3 | Distributed backend and communication (branch `task3-distributed-backend`) |
-| 4 | Monitoring, fault tolerance and evaluation |
+| 4 | Monitoring, fault tolerance and evaluation (branch `task4-monitoring-fault-tolerance`)|
 | 5 | High-Performance LINPACK and MPI |
 | 6 | Automatic camera control and object tracking |
 | 7 | Documentation and presentation |
