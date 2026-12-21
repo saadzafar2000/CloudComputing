@@ -1,0 +1,38 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'group3-drone-cluster'
+
+scrape_configs:
+  - job_name: 'prometheus'
+    scrape_interval: 5s
+    scrape_timeout: 5s
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          node: 'master'
+
+  - job_name: 'node'
+    static_configs:
+      - targets:
+          - 'localhost:9100'
+        labels:
+          node: 'master'
+          role: 'master'
+      - targets:
+          - 'sensor-node:9100'
+        labels:
+          node: 'sensor-node'
+          role: 'sensor'
+      - targets:
+          - 'pi3-node1:9100'
+          - 'pi3-node2:9100'
+          - 'pi3-node3:9100'
+          - 'pi3-node4:9100'
+          - 'pi3-node5:9100'
+          - 'pi3-node6:9100'
+          - 'pi3-node7:9100'
+          - 'pi3-node8:9100'
+        labels:
+          role: 'worker'
