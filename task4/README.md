@@ -16,3 +16,8 @@ Group 3 — Edge-Computing Drone Detection Cluster (`master`, `sensor-node`, `pi
 - `scripts/check-targets.sh` — Queries Prometheus `/api/v1/targets`
 - `scripts/netem-test.sh` — Checks `eth0` `qdisc` state and `ping` to `10.0.0.10`
 - `assets/` — Supporting screenshots/evidence
+- `Task_4_Monitoring_Fault_Tolerance_Evaluation.pdf` — Task 4 evaluation report and baseline/fault-test evidence
+
+## Verification
+- `bash ~/CloudComputing/task4/scripts/check-targets.sh`
+- `bash ~/CloudComputing/task4/scripts/netem-test.sh`
