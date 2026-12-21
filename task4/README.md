@@ -1,18 +1,18 @@
 # Task 4: Monitoring, Fault Tolerance, and Evaluation
 
-Monitoring stack (Prometheus, Node Exporter, Grafana), Telegram alerting, fault-tolerance checks, and baseline evaluation for the Raspberry Pi cluster (master, sensor-node, and pi3-node1..8).
+Group 3 — Edge-Computing Drone Detection Cluster (`master`, `sensor-node`, `pi3-node1`–`pi3-node8`).
+
+## Status
+- **Prometheus:** Running on `master` (`:9090`), all 10 `node_exporter` (`:9100`) targets `UP`.
+- **Grafana:** Running on `master` (`:3000`, `13.4.0`), Prometheus datasource provisioned.
+- **Telegram Alerting:** Verified end-to-end via `@group3_drone_monitor_bot` (Firing & Resolved).
+- **Fault Tests:** Node failure, network interruption (`tc netem` + cleanup), and sensor-node restart verified; camera failure, backend service failure, and unavailable storage pending dependencies.
 
 ## Files
-
-| File | Purpose |
-| :--- | :--- |
-| prometheus/health-check.sh | Read-only cluster health, temperature, throttling, and target checks |
-| prometheus/prometheus.yml.example | Sanitized Prometheus scrape configuration template |
-| grafana/datasource.yml | Grafana Prometheus datasource provisioning example |
-| telegram/alert-test.sh.example | Sanitized Telegram alert test script (placeholders only) |
-| task4.docx | Baseline report, fault-tolerance test results, and screenshots |
-| assets/ | Verification screenshots |
-
-## Notes
-
-Run checks on master as group3. Real Telegram bot tokens, private chat IDs, and SSH keys are intentionally excluded from this repository.
+- `prometheus/prometheus.yml.example` — Scrape config template (no secrets)
+- `prometheus/health-check.sh` — Cluster health and exporter verification script
+- `grafana/datasource.yml` — Grafana Prometheus datasource config
+- `telegram/alert-test.sh.example` — Telegram alert test template (env-var based)
+- `scripts/check-targets.sh` — Queries Prometheus `/api/v1/targets`
+- `scripts/netem-test.sh` — Checks `eth0` `qdisc` state and `ping` to `10.0.0.10`
+- `assets/` — Supporting screenshots/evidence
