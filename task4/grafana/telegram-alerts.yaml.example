@@ -1,0 +1,135 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: Telegram-Cluster-Alerts
+    receivers:
+      - uid: group3_telegram_receiver
+        type: telegram
+        settings:
+          bottoken: "<BOT_TOKEN>"
+          chatid: "<CHAT_ID>"
+          disable_web_page_preview: true
+        disableResolveMessage: false
+policies:
+  - orgId: 1
+    receiver: Telegram-Cluster-Alerts
+    group_by:
+      - alertname
+      - instance
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 4h
+groups:
+  - orgId: 1
+    name: ClusterHealthAlerts
+    folder: Cluster Monitoring
+    interval: 30s
+    rules:
+      - uid: cluster_node_down_rule
+        title: Cluster Node Down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: PBFA97CFB590B2093
+            model:
+              expr: 'up{job="node"}'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: "Cluster node {{ $labels.instance }} is down"
+          description: "Node exporter target {{ $labels.instance }} (role={{ $labels.role }}) is down on port 9100 for more than 1 minute."
+        labels:
+          severity: critical
+      - uid: drone_camera_offline_rule
+        title: Drone Camera Offline
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: PBFA97CFB590B2093
+            model:
+              expr: 'drone_cameras_active{instance="sensor-node:9100"}'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 2
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: "Drone camera offline on {{ $labels.instance }}"
+          description: "Active authorized cameras on {{ $labels.instance }} dropped below 2 for more than 1 minute."
+        labels:
+          severity: warning
