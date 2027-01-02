@@ -1,0 +1,287 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,tabularx,array,xcolor,listings,enumitem,tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{4em}\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\definecolor{done}{HTML}{1B7F3B}\definecolor{ready}{HTML}{A65E00}\definecolor{plan}{HTML}{55606B}
+\newcommand{\done}{\textcolor{done}{\textbf{Done}}}
+\newcommand{\ready}{\textcolor{ready}{\textbf{Ready, not run}}}
+\newcommand{\plan}{\textcolor{plan}{\textbf{Planned}}}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,keepspaces=true,
+  frame=single,rulecolor=\color{black!25},backgroundcolor=\color{black!3},showstringspaces=false,upquote=true}
+
+\title{\vspace{-2.5em}Task 3: Distributed Backend and Communication\\[4pt]\large Group 3, Cloud Computing WS\,2026/27}
+\date{Status: 16 December 2026}
+
+\author{}\makeatletter\renewcommand{\@maketitle}{\begin{center}{\LARGE\@title\par}\vspace{6pt}{\@date\par}\end{center}}\makeatother
+\begin{document}
+\maketitle
+
+\section{Summary}
+Task 3 is the software that receives detection events from the sensor node, stores them on the Raspberry Pi cluster and shows them on a web page. It must keep working when one Pi or one service fails.
+
+The hardware and network are in place, and all 10 Pis are healthy. k3s runs on the master and all eight workers, so the cluster can now run containers. No backend service is installed yet. The next step is the message broker.
+
+\begin{tabularx}{\textwidth}{@{}clYl@{}}
+\toprule
+\textbf{Stage} & \textbf{What} & \textbf{Result} & \textbf{Status}\\
+\midrule
+0 & Check the cluster & Health, memory and disk of every Pi known & \done\\
+1a & Prepare the nodes & Correct name resolution, memory control on & \done\\
+1b & Install k3s & Containers can run on all Pis & \done\\
+2 & Message broker & Events are accepted and queued safely & \plan\\
+3 & Database and object storage & Metadata and images stored twice & \plan\\
+4 & Event processor and API & Events are stored and can be queried & \plan\\
+5 & Forwarder on the sensor node & Events are sent, with retry & \plan\\
+6 & Web page and failure tests & Detections visible, fault tolerance shown & \plan\\
+\bottomrule
+\end{tabularx}
+
+\textbf{Needed from the group:} see Section~\ref{sec:open}.
+
+\section{How it works}
+\begin{center}
+\begin{tikzpicture}[font=\small,node distance=9mm and 8mm,
+ b/.style={draw,rounded corners=2pt,align=center,minimum height=11mm,minimum width=24mm,fill=black!4},
+ >={Stealth}]
+\node[b] (s) {Sensor node\\(Pi 5)};
+\node[b,right=27mm of s] (m) {Message broker\\RabbitMQ};
+\node[b,right=6mm of m] (p) {Event\\processor};
+\node[b,right=6mm of p] (d) {Database\\PostgreSQL};
+\node[b,below=16mm of m] (a) {API};
+\node[b,right=of a] (o) {Object storage\\SeaweedFS};
+\node[b,below=16mm of s] (w) {Web page\\(browser)};
+\draw[->] (s) -- node[above]{metadata} node[below]{MQTT + TLS} (m);
+\draw[->] (m) -- (p);
+\draw[->] (p) -- (d);
+\draw[->] (s) -- node[sloped,above]{image, HTTPS} (a);
+\draw[->] (a) -- (o);
+\draw[<->] (a.south) -- ++(0,-6mm) -| (d.south);
+\draw[<->] (w) -- (a);
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}[nosep]
+\item The sensor node sees movement and saves an image and a JSON file on its flash drive.
+\item It uploads the image to the API, which puts it in the object storage.
+\item It sends the metadata to the message broker. The broker keeps it until it has been processed.
+\item The event processor reads the message and writes it to the database.
+\item The web page asks the API for events and images.
+\end{enumerate}
+
+The sensor node marks an event as sent only after the backend has confirmed it. If the network is down, events stay on the flash drive and are sent later. Every event has a unique ID, so an event that is sent twice is stored only once.
+
+\subsection{Design decisions}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{3.6cm}Y@{}}
+\toprule
+\textbf{Requirement} & \textbf{Choice} & \textbf{Reason}\\
+\midrule
+Containers on a cluster & k3s & Lightweight Kubernetes; restarts failed services and moves them to other Pis\\
+Message broker & RabbitMQ, 3 copies & Named in the task; supports MQTT, logins, TLS and replicated queues\\
+Metadata database & PostgreSQL, primary and standby & Named in the task; the standby can take over\\
+Images and clips & SeaweedFS, 2 copies per file & Named in the task; Ceph needs far more memory than a Pi~3 has\\
+API, processor, web page & Small Python services, 2 copies each & One copy keeps running if a Pi fails\\
+Reliable delivery & Forwarder on the sensor node & Local buffer, confirmation and retry\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Planned placement}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.3cm}Y@{}}
+\toprule
+\textbf{Pi} & \textbf{Services}\\
+\midrule
+master (Pi 4, 8 GB) & k3s control, network gateway, entry point for web traffic; Prometheus and Grafana (Task 4)\\
+pi3-node1 to pi3-node3 & RabbitMQ\\
+pi3-node4 and pi3-node5 & PostgreSQL\\
+pi3-node6 and pi3-node7 & SeaweedFS\\
+pi3-node8 & Spare\\
+Any worker with free memory & API, event processor, web page\\
+\bottomrule
+\end{tabularx}
+
+\textbf{Known limit:} the master is a single point of failure, because it runs the k3s control and gives the cluster its addresses and internet. The design handles the loss of a worker or a service. If the master fails, events wait on the sensor node until it is back.
+
+\section{Stage 0: cluster check (done)}
+On 16 December 2026 we logged in through Raspberry Pi Connect (sensor node, then \texttt{ssh group3@master}) and read the state of every Pi. No settings were changed.
+
+\begin{tabularx}{\textwidth}{@{}lYrrrr@{}}
+\toprule
+\textbf{Name} & \textbf{Model} & \textbf{RAM (MB)} & \textbf{Available (MB)} & \textbf{Free disk} & \textbf{Temp.}\\
+\midrule
+master & Pi 4 Model B & 7819 & 7424 & 22 GB & 41.3 °C\\
+sensor-node & Pi 5 & 8062 & 7558 & 20 GB & 51.0 °C\\
+pi3-node1 & Pi 3 Model B & 904 & 619 & 23 GB & 38.6 °C\\
+pi3-node2 & Pi 3 Model B & 904 & 616 & 23 GB & 39.7 °C\\
+pi3-node3 & Pi 3 Model B & 904 & 619 & 23 GB & 40.8 °C\\
+pi3-node4 & Pi 3 Model B & 904 & 617 & 23 GB & 38.6 °C\\
+pi3-node5 & Pi 3 Model B & 904 & 620 & 23 GB & 38.1 °C\\
+pi3-node6 & Pi 3 Model B & 904 & 621 & 23 GB & 38.6 °C\\
+pi3-node7 & Pi 3 Model B & 904 & 623 & 23 GB & 39.7 °C\\
+pi3-node8 & Pi 3 Model B & 904 & 623 & 23 GB & 38.1 °C\\
+\bottomrule
+\end{tabularx}
+
+\textbf{What we learned}
+\begin{itemize}[nosep]
+\item All Pis report \texttt{throttled=0x0}, so power and cooling are fine.
+\item Each worker has only about 620 MB of memory available, enough for one or two small services.
+\item Memory control (the memory cgroup) is off on every Pi. k3s needs it.
+\item On every Pi, its own name points to \texttt{127.0.1.1}. k3s and MPI need the real cluster address.
+\item The master now detects the 500 GB SSD (\texttt{/dev/sda1}). It is formatted as ext4 and not mounted. We have not looked at its contents.
+\end{itemize}
+
+\subsection{Event format}
+The buffer held 29 events. One of them, shortened to a single box:
+\begin{lstlisting}
+{
+  "id": "cam1-20261101T191253",
+  "camera": "cam1",
+  "time_utc": "2026-11-01T19:12:53.153895+00:00",
+  "resolution": [1280, 720],
+  "boxes": [[430, 679, 32, 41]]
+}
+\end{lstlisting}
+Each event is a \texttt{.json} file in the folder \texttt{/mnt/buffer/events/<date>/}, with the image saved as a \texttt{.jpg} of the same name. There is no object class or confidence yet. The backend will treat both as optional until Task~2 adds them.
+
+\section{Stage 1a: prepare the nodes (done)}
+On 16 December 2026 the script \texttt{\textasciitilde/prep.sh} was run on all eight workers, and each was rebooted. Afterwards every worker had memory control on, its own name pointing to its \texttt{10.0.0.x} address, all 10 cluster names and \texttt{throttled=0x0}. The master followed the same evening with the same result. After its reboot, the cluster network, Prometheus and Grafana came back without help.
+
+The script first saves a copy of each file it changes as \texttt{.bak}.
+
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.8cm}Y@{}}
+\toprule
+\textbf{Change} & \textbf{Why}\\
+\midrule
+Remove the \texttt{127.0.1.1} line from \texttt{/etc/hosts} and its template & This address always means ``myself''. If node 4 gave it to the others, each of them would look for the service on itself. Without the line, the name points to the \texttt{10.0.0.x} address.\\
+Add \texttt{cgroup\_enable=memory} and \texttt{cgroup\_memory=1} to \texttt{/boot/firmware/}\allowbreak\texttt{cmdline.txt} & Lets k3s limit the memory of each service, so one service cannot use up a whole Pi.\\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\lstinputlisting[language=bash]{prep.sh}
+
+\subsection{Problem found: a reboot deleted the cluster names}\label{sec:names}
+After the first reboot of node 1, the \texttt{127.0.1.1} line was back and all cluster names were gone from \texttt{/etc/hosts}.
+
+\textbf{Cause:} cloud-init, the tool that sets up a Pi on first start, rebuilds \texttt{/etc/hosts} at every boot. The setting \texttt{manage\_etc\_hosts: false} in \texttt{99-keep-hosts.cfg} has no effect, because the user data from the first setup says \texttt{true} and takes priority. Editing \texttt{/boot/firmware/user-data} did not help either, because cloud-init uses a saved copy of it.
+
+\textbf{Solution:} the script also changes the template \texttt{/etc/cloud/templates/}\allowbreak\texttt{hosts.debian.tmpl}, from which the file is rebuilt. This was confirmed by rebooting.
+
+\textbf{Master and sensor node:} both had the same problem and now have the same fix. We made cloud-init rebuild the file on each of them and the result was correct. The master has been rebooted since and kept its names; the sensor node has not been rebooted yet. If names are ever missing, the list is in \texttt{\textasciitilde/cluster-hosts} on the master.
+
+\subsection{How to repeat it}
+\textbf{Order:} node 1 alone first, then nodes 2 to 8, and the master last. A mistake in the boot settings could stop a Pi from starting, so we test on one Pi before touching the rest. The sensor node will not run k3s, so it only got the fix for the cluster names.
+
+\textbf{Run it on one node} (from the master; asks for the password):
+\begin{lstlisting}[language=bash]
+scp ~/prep.sh ~/cluster-hosts pi3-node1:
+ssh -t pi3-node1 'sudo bash ~/prep.sh && sudo reboot'
+\end{lstlisting}
+
+\textbf{Check it after about two minutes:}
+\begin{lstlisting}[language=bash]
+ssh pi3-node1 'grep -o memory /sys/fs/cgroup/cgroup.controllers; getent ahostsv4 $(hostname)'
+\end{lstlisting}
+Expected: \texttt{memory}, then \texttt{10.0.0.21} with the name \texttt{pi3-node1}.
+
+\textbf{Undo it:}
+\begin{lstlisting}[language=bash]
+ssh -t pi3-node1 'cd /etc/cloud/templates; sudo cp hosts.debian.tmpl.bak hosts.debian.tmpl; sudo cp /etc/hosts.bak /etc/hosts; sudo cp /boot/firmware/cmdline.txt.bak /boot/firmware/cmdline.txt; sudo reboot'
+\end{lstlisting}
+If a Pi no longer starts, put its memory card in a laptop and replace \texttt{cmdline.txt} with \texttt{cmdline.txt.bak} on the small boot partition.
+
+\section{Stage 1b: install k3s (done)}
+k3s v1.37.3+k3s1 (the stable release on 16 December 2026) was downloaded once on the master, checked against its official checksum and copied to the workers. The files are in \texttt{\textasciitilde/k3s} on the master.
+
+\textbf{Settings on the master}
+\lstinputlisting{k3s/server-config.yaml}
+
+The workers get the same network settings, the address of the master and a join token. The token works like a password: anyone who has it can add a machine to the cluster. It is stored only in files that need \texttt{sudo}.
+
+\textbf{Result}
+\begin{itemize}[nosep]
+\item All nine nodes are \texttt{Ready}.
+\item A temporary test service ran on every node. Each copy reached all nine copies, and the service was found by its name.
+\item Each worker has about 550 MB of memory left with k3s running.
+\item Prometheus still reports all 11 targets as up.
+\end{itemize}
+
+\textbf{Useful commands} (on the master)
+\begin{lstlisting}[language=bash]
+kubectl get nodes          # are all Pis Ready?
+kubectl get pods -A -o wide   # what runs where?
+\end{lstlisting}
+
+k3s starts by itself when the Pis are switched on. Switching the cluster on and off works as before.
+
+\textbf{Known limit:} \texttt{kubectl top nodes} shows values only for the master. The shared network connection on the master comes with a firewall rule that rejects direct connections from its containers to the addresses of the workers. Connections between containers are not affected. We left the rule as it is, because Grafana shows the same values. Remember it if a container on the master ever has to reach a \texttt{10.0.0.x} address directly.
+
+\section{Next stages (planned)}
+\begin{description}[style=nextline,nosep,itemsep=4pt]
+\item[2. Message broker] Three RabbitMQ copies with logins and TLS. Finished when a test message survives switching off one broker node.
+\item[3. Database and object storage] Two copies each, on different Pis. Finished when data is still readable after one node is switched off.
+\item[4. Event processor and API] Finished when the same event sent twice appears once in the database.
+\item[5. Forwarder] Runs on the sensor node. Finished when events created during a network interruption arrive afterwards.
+\item[6. Web page and failure tests] Finished when the failure tests are run and their results are written down here.
+\end{description}
+
+\section{What this means for the other tasks}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.5cm}Y@{}}
+\toprule
+\textbf{Task} & \textbf{Connection to Task 3}\\
+\midrule
+1 Sensor node & The forwarder reads \texttt{/mnt/buffer/events}. Please keep the folder layout and the file names.\\
+2 Detection & Please add the result to the event JSON. Proposed fields: \texttt{"label"} (for example \texttt{"drone"}) and \texttt{"confidence"} (0 to 1).\\
+4 Monitoring & The basic monitoring is running, see Section~\ref{sec:mon}. The failure tests of stage 6 can be reused for the failure scenarios.\\
+5 HPL and MPI & MPI needs the same \texttt{/etc/hosts} change, so stage 1a helps here too. Stop the backend before benchmarks, because both use the workers' memory and CPU.\\
+6 Camera tracking & Read detections directly on the sensor node, not through the backend, to keep the delay short.\\
+7 Documentation & This document can be reused for the online documentation.\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Monitoring already in place (Task 4)}\label{sec:mon}
+Checked on 16 December 2026: Prometheus reports all 11 targets as up (the 10 Pis and Prometheus itself).
+
+\begin{tabularx}{\textwidth}{@{}p{2.8cm}p{3.2cm}lY@{}}
+\toprule
+\textbf{Part} & \textbf{Runs on} & \textbf{Port} & \textbf{Purpose}\\
+\midrule
+Node Exporter & All 10 Pis & 9100 & Reports memory, CPU, disk and temperature\\
+Prometheus & master & 9090 & Collects the values every 15 seconds\\
+Grafana & master & 3000 & Shows them as charts; Prometheus is set as its data source\\
+Telegram bot & Created, not connected & -- & Will send alerts\\
+\bottomrule
+\end{tabularx}
+
+\textbf{How Tasks 3 and 4 fit together}
+\begin{itemize}[nosep]
+\item These services run directly on the Pis, not in k3s. We will not install a second Prometheus, and ports 3000, 9090 and 9100 stay reserved. k3s uses ports 80, 443 and 6443.
+\item Prometheus finds the Pis by name. If the other nine Pis are ever shown as down after a restart of the master, check the cluster names first (Section~\ref{sec:names}).
+\item The backend services will offer their own metrics, which Prometheus can collect.
+\item The Telegram bot can read new drone events from the message broker.
+\item The reboots on 16 December appear as short gaps in the data.
+\item The bot token and all passwords stay out of Git and out of this document.
+\end{itemize}
+
+\section{Open points for the group}\label{sec:open}
+\begin{enumerate}[nosep]
+\item Is there anything on the 500 GB SSD that must be kept? We would like to use it for backups.
+\item Does everyone agree with the two new JSON fields for Task 2?
+\end{enumerate}
+
+\section{Terms}
+\begin{description}[nosep,style=sameline,leftmargin=3.4cm]
+\item[Container] A program packed with everything it needs, so it runs the same on every Pi.
+\item[k3s] A small version of Kubernetes. It decides which Pi runs which container.
+\item[Message broker] Accepts messages and keeps them until they are processed.
+\item[MQTT] A light messaging protocol, common for sensors.
+\item[TLS] Encryption for network connections, as used by HTTPS.
+\item[Object storage] Storage for files such as images, reached over HTTP.
+\item[API] The interface through which programs request data.
+\item[cgroup] Linux function that limits the memory and CPU of a program.
+\end{description}
+
+\end{document}

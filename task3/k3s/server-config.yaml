@@ -1,0 +1,9 @@
+# k3s control plane on the master (Pi 4)
+node-ip: 10.0.0.1
+advertise-address: 10.0.0.1
+flannel-iface: eth0          # cluster traffic stays on the cable network, not Wi-Fi
+tls-san: [master, 10.0.0.1]
+secrets-encryption: true     # passwords are stored encrypted
+kube-apiserver-arg:          # replace services of a failed Pi after 30 s instead of 5 min
+  - default-not-ready-toleration-seconds=30
+  - default-unreachable-toleration-seconds=30
